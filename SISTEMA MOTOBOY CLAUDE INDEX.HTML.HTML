@@ -1,0 +1,1555 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Doce Travessura - Sistema de Entregas</title>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .loading-overlay { 
+            display: none; position: fixed; inset: 0; 
+            background: rgba(15,23,42,0.95); backdrop-filter: blur(8px);
+            z-index: 100; align-items: center; justify-content: center; flex-direction: column; 
+        }
+        #modal-bairros, #modal-pagamento, #modal-senha, #modal-relatorio, 
+        #modal-senha-excluir, #modal-adicionar-dinheiro, #modal-retirar-dinheiro { 
+            display: none; position: fixed; inset: 0; 
+            background: rgba(0,0,0,0.85); backdrop-filter: blur(8px);
+            z-index: 50; align-items: center; justify-content: center; padding: 1rem; 
+        }
+        .proximo-da-vez { 
+            border: 3px solid #ec4899 !important; 
+            background: linear-gradient(135deg, #fdf2f8 0%, #ffffff 100%);
+            transform: scale(1.02); box-shadow: 0 10px 25px -5px rgba(236,72,153,0.3);
+        }
+        .na-fila { border: 2px solid #e2e8f0; background: white; }
+        .motoboy-off { 
+            opacity: 0.5; background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%);
+            filter: grayscale(1); border: 2px dashed #94a3b8 !important; 
+        }
+        .na-espera { border: 2px solid #cbd5e1; background: #f8fafc; border-style: dotted; }
+        .item-pulo { border-color: #f43f5e !important; background: linear-gradient(135deg, #fff1f2 0%, #ffffff 100%); }
+        .moto-app { animation: float 3s ease-in-out infinite; }
+        @keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+        .search-container { position: sticky; top: 0; z-index: 20; background: white; border-bottom: 2px solid #f1f5f9; }
+        .alerta-dinheiro {
+            background: linear-gradient(135deg, #fef3c7, #fde68a);
+            border-left: 8px solid #f59e0b; cursor: pointer; transition: all 0.3s ease;
+        }
+        .alerta-dinheiro:hover { transform: scale(1.02); box-shadow: 0 10px 25px rgba(245,158,11,0.3); }
+        .titulo-com-moto { display: flex; align-items: center; gap: 12px; }
+        .moto-titulo { width: 48px; height: 48px; animation: float 3s ease-in-out infinite; background: white; border-radius: 50%; padding: 8px; }
+        .auto-reset-badge { background: rgba(168,85,247,0.2); color: #a855f7; padding: 6px 12px; border-radius: 9999px; font-size: 8px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.05em; border: 1px solid rgba(168,85,247,0.3); }
+        .historico-pagamento { font-size: 8px; background: #f8fafc; padding: 8px; border-radius: 4px; border: 1px solid #e2e8f0; margin-top: 8px; }
+        .tab-button { padding: 8px 16px; font-size: 12px; font-weight: 900; text-transform: uppercase; border-radius: 8px 8px 0 0; transition: all 0.2s; }
+        .tab-button.active { background: #ec4899; color: white; }
+        .tab-button.inactive { background: #e2e8f0; color: #475569; }
+        .tab-button.inactive:hover { background: #cbd5e1; }
+        .tab-content { padding: 16px; background: white; border-radius: 0 0 8px 8px; border-top: 2px solid #ec4899; }
+        .badge-pendente { background: #f59e0b; color: white; font-size: 8px; font-weight: 900; padding: 4px 8px; border-radius: 9999px; animation: pulse 2s infinite; }
+        .badge-operadora { background: #e0e7ff; color: #3730a3; font-size: 8px; font-weight: 900; padding: 4px 8px; border-radius: 9999px; }
+
+        /* ─── Indicador de Sync ─── */
+        #sync-status {
+            position: fixed; bottom: 20px; right: 20px; z-index: 200;
+            display: flex; align-items: center; gap: 8px;
+            padding: 10px 16px; border-radius: 50px;
+            font-size: 10px; font-weight: 900; text-transform: uppercase;
+            transition: all 0.4s ease; pointer-events: none;
+            backdrop-filter: blur(8px);
+        }
+        #sync-status.idle    { background: rgba(30,41,59,0.85); color: #94a3b8; opacity: 0; }
+        #sync-status.saving  { background: rgba(245,158,11,0.9); color: white; opacity: 1; }
+        #sync-status.saved   { background: rgba(16,185,129,0.9); color: white; opacity: 1; }
+        #sync-status.error   { background: rgba(239,68,68,0.9); color: white; opacity: 1; }
+        #sync-status.syncing { background: rgba(99,102,241,0.9); color: white; opacity: 1; }
+        .sync-dot {
+            width: 8px; height: 8px; border-radius: 50%;
+            background: currentColor; flex-shrink: 0;
+        }
+        #sync-status.saving  .sync-dot { animation: pulse 0.6s infinite; }
+        #sync-status.syncing .sync-dot { animation: spin 1s linear infinite; border-radius: 0; clip-path: polygon(50% 0%, 0% 100%, 100% 100%); }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+        /* ─── Polling badge ─── */
+        .poll-badge {
+            display: inline-flex; align-items: center; gap: 4px;
+            font-size: 8px; font-weight: 900; text-transform: uppercase;
+            background: rgba(99,102,241,0.15); color: #6366f1;
+            padding: 4px 10px; border-radius: 9999px;
+            border: 1px solid rgba(99,102,241,0.3);
+        }
+        .poll-dot { width: 6px; height: 6px; border-radius: 50%; background: #6366f1; animation: pulse 2s infinite; }
+
+        /* Botões */
+        .btn-primary   { background: linear-gradient(to right, #ec4899, #db2777); color: white; font-weight: 900; padding: 12px 24px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); transition: all 0.2s; text-transform: uppercase; font-size: 11px; letter-spacing: 0.05em; border-bottom: 4px solid #be185d; }
+        .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 10px 15px rgba(0,0,0,0.1); }
+        .btn-secondary { background: linear-gradient(to right, #6366f1, #4f46e5); color: white; font-weight: 900; padding: 12px 24px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); transition: all 0.2s; text-transform: uppercase; font-size: 11px; letter-spacing: 0.05em; border-bottom: 4px solid #3730a3; }
+        .btn-success   { background: linear-gradient(to right, #10b981, #059669); color: white; font-weight: 900; padding: 12px 24px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); transition: all 0.2s; text-transform: uppercase; font-size: 11px; letter-spacing: 0.05em; border-bottom: 4px solid #047857; }
+        .btn-warning   { background: linear-gradient(to right, #f59e0b, #d97706); color: white; font-weight: 900; padding: 12px 24px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); transition: all 0.2s; text-transform: uppercase; font-size: 11px; letter-spacing: 0.05em; border-bottom: 4px solid #b45309; }
+        .btn-danger    { background: linear-gradient(to right, #f43f5e, #e11d48); color: white; font-weight: 900; padding: 12px 24px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); transition: all 0.2s; text-transform: uppercase; font-size: 11px; letter-spacing: 0.05em; border-bottom: 4px solid #be123c; }
+        .btn-caixa     { background: linear-gradient(to right, #065f46, #064e3b); color: white; font-weight: 900; padding: 8px 12px; border-radius: 12px; font-size: 9px; display: flex; align-items: center; gap: 4px; transition: all 0.2s; }
+        .btn-excluir   { background: linear-gradient(to right, #b91c1c, #991b1b); color: white; font-weight: 900; padding: 8px 12px; border-radius: 12px; font-size: 9px; display: flex; align-items: center; gap: 4px; transition: all 0.2s; }
+    </style>
+</head>
+<body class="bg-slate-100 min-h-screen font-sans p-3 text-slate-900">
+
+    <!-- Indicador global de sincronização -->
+    <div id="sync-status" class="idle">
+        <div class="sync-dot"></div>
+        <span id="sync-msg">Salvo</span>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div id="loading" class="loading-overlay" style="display:flex;">
+        <div class="w-16 h-16 border-4 border-pink-200 border-t-pink-600 rounded-full animate-spin"></div>
+        <p class="font-black text-sm mt-4 uppercase tracking-widest text-pink-400">Iniciando sistema...</p>
+    </div>
+
+    <!-- Modal Senha Zerar -->
+    <div id="modal-senha">
+        <div class="bg-white rounded-3xl w-full max-w-md overflow-hidden shadow-2xl">
+            <div class="bg-gradient-to-r from-rose-600 to-pink-600 p-6 text-white text-center">
+                <span class="text-5xl block mb-3">🔒</span>
+                <h3 class="font-black text-xl uppercase tracking-wider">Zerar Sistema</h3>
+                <p class="text-xs opacity-90 mt-1">Digite a senha para zerar o sistema</p>
+            </div>
+            <div class="p-8">
+                <input type="password" id="senha-input" placeholder="• • • • • • • • •" 
+                       class="w-full p-4 text-center text-2xl tracking-widest border-2 border-pink-200 rounded-2xl font-black outline-none focus:border-pink-500 mb-4" maxlength="20">
+                <div class="flex gap-3">
+                    <button onclick="fecharModalSenha()" class="flex-1 btn-secondary py-4 rounded-xl text-sm">CANCELAR</button>
+                    <button onclick="verificarSenhaZerar()" class="flex-1 btn-danger py-4 rounded-xl text-sm">CONFIRMAR</button>
+                </div>
+                <p id="senha-erro" class="text-red-500 text-xs font-black uppercase text-center mt-4 hidden">⚠️ Senha incorreta!</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Senha Excluir Pendências -->
+    <div id="modal-senha-excluir">
+        <div class="bg-white rounded-3xl w-full max-w-md overflow-hidden shadow-2xl">
+            <div class="bg-gradient-to-r from-red-700 to-red-800 p-6 text-white text-center">
+                <span class="text-5xl block mb-3">💰</span>
+                <h3 class="font-black text-xl uppercase tracking-wider">Excluir Pendências</h3>
+                <p class="text-xs opacity-90 mt-1">Digite a senha para excluir todas as pendências</p>
+            </div>
+            <div class="p-8">
+                <input type="password" id="senha-excluir-input" placeholder="• • • • • • • • •" 
+                       class="w-full p-4 text-center text-2xl tracking-widest border-2 border-red-200 rounded-2xl font-black outline-none focus:border-red-500 mb-4" maxlength="20">
+                <div class="flex gap-3">
+                    <button onclick="fecharModalSenhaExcluir()" class="flex-1 btn-secondary py-4 rounded-xl text-sm">CANCELAR</button>
+                    <button onclick="verificarSenhaExcluir()" class="flex-1 btn-danger py-4 rounded-xl text-sm">EXCLUIR</button>
+                </div>
+                <p id="senha-excluir-erro" class="text-red-500 text-xs font-black uppercase text-center mt-4 hidden">⚠️ Senha incorreta!</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Pagamento -->
+    <div id="modal-pagamento">
+        <div class="bg-white rounded-3xl w-full max-w-md overflow-hidden shadow-2xl">
+            <div class="bg-gradient-to-r from-amber-500 to-amber-600 p-6 text-white text-center">
+                <span class="text-5xl block mb-3">💰</span>
+                <h3 class="font-black text-xl uppercase tracking-wider">Recebimento de Dinheiro</h3>
+                <p id="modal-pagamento-motoboy" class="text-sm opacity-90 mt-1"></p>
+            </div>
+            <div class="p-8">
+                <div class="bg-amber-50 p-4 rounded-2xl mb-6 text-center">
+                    <p class="text-[9px] font-black uppercase text-amber-600 mb-1">Valor a Receber</p>
+                    <p id="modal-pagamento-valor" class="text-4xl font-black text-amber-700">R$ 0,00</p>
+                </div>
+                <div class="mb-6">
+                    <label class="block text-[9px] font-black uppercase text-slate-400 mb-2">REGISTRADO POR</label>
+                    <select id="operadora-pagamento" class="w-full p-4 border-2 border-amber-200 rounded-xl font-black text-sm focus:border-amber-500 outline-none">
+                        <option value="">SELECIONE A OPERADORA</option>
+                        <option value="ALICE">ALICE</option>
+                        <option value="MYLENA">MYLENA</option>
+                        <option value="VALÉRIA">VALÉRIA</option>
+                    </select>
+                </div>
+                <div class="space-y-3 mb-6">
+                    <label class="flex items-center gap-3 p-4 border-2 rounded-xl cursor-pointer hover:border-amber-300 transition">
+                        <input type="radio" name="tipo-pagamento" value="recebido" class="w-5 h-5 accent-amber-500">
+                        <span class="font-bold text-sm">💰 Recebi o valor integral</span>
+                    </label>
+                    <label class="flex items-center gap-3 p-4 border-2 rounded-xl cursor-pointer hover:border-amber-300 transition">
+                        <input type="radio" name="tipo-pagamento" value="parcial" class="w-5 h-5 accent-amber-500">
+                        <span class="font-bold text-sm">⚖️ Recebi valor parcial</span>
+                    </label>
+                    <label class="flex items-center gap-3 p-4 border-2 rounded-xl cursor-pointer hover:border-amber-300 transition">
+                        <input type="radio" name="tipo-pagamento" value="descontado" class="w-5 h-5 accent-amber-500">
+                        <span class="font-bold text-sm">💳 Descontar das entregas</span>
+                    </label>
+                </div>
+                <div id="campo-valor-parcial" class="hidden mb-6">
+                    <input type="number" id="valor-parcial-pagamento" placeholder="Valor recebido R$" 
+                           class="w-full p-4 text-center text-2xl border-2 border-amber-200 rounded-xl font-black outline-none focus:border-amber-500">
+                </div>
+                <div class="flex gap-3">
+                    <button onclick="fecharModalPagamento()" class="flex-1 bg-slate-200 text-slate-700 font-black py-4 rounded-xl text-sm hover:bg-slate-300 transition">CANCELAR</button>
+                    <button onclick="confirmarPagamento()" class="flex-1 btn-success py-4 rounded-xl text-sm">CONFIRMAR</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Adicionar Dinheiro -->
+    <div id="modal-adicionar-dinheiro">
+        <div class="bg-white rounded-3xl w-full max-w-md overflow-hidden shadow-2xl">
+            <div class="bg-gradient-to-r from-green-600 to-green-700 p-6 text-white text-center">
+                <span class="text-5xl block mb-3">💰➕</span>
+                <h3 class="font-black text-xl uppercase tracking-wider">Adicionar Dinheiro</h3>
+                <p class="text-xs opacity-90 mt-1">Registrar entrada não relacionada a entregas</p>
+            </div>
+            <div class="p-8">
+                <div class="mb-6">
+                    <label class="block text-[9px] font-black uppercase text-slate-400 mb-2">VALOR</label>
+                    <input type="number" id="valor-adicionar" placeholder="0,00" step="0.01" min="0.01"
+                           class="w-full p-4 text-center text-3xl border-2 border-green-200 rounded-2xl font-black outline-none focus:border-green-500">
+                </div>
+                <div class="mb-6">
+                    <label class="block text-[9px] font-black uppercase text-slate-400 mb-2">DESCRIÇÃO</label>
+                    <input type="text" id="descricao-adicionar" placeholder="Ex: Venda balcão, Troco..." 
+                           class="w-full p-4 border-2 border-green-200 rounded-xl font-bold text-sm focus:border-green-500 outline-none">
+                </div>
+                <div class="mb-6">
+                    <label class="block text-[9px] font-black uppercase text-slate-400 mb-2">REGISTRADO POR</label>
+                    <select id="operadora-adicionar" class="w-full p-4 border-2 border-green-200 rounded-xl font-black text-sm focus:border-green-500 outline-none">
+                        <option value="">SELECIONE</option>
+                        <option value="ALICE">ALICE</option>
+                        <option value="MYLENA">MYLENA</option>
+                        <option value="VALÉRIA">VALÉRIA</option>
+                    </select>
+                </div>
+                <div class="flex gap-3">
+                    <button onclick="fecharModalAdicionar()" class="flex-1 btn-secondary py-4 rounded-xl text-sm">CANCELAR</button>
+                    <button onclick="confirmarAdicionar()" class="flex-1 btn-success py-4 rounded-xl text-sm">ADICIONAR</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Retirar Dinheiro -->
+    <div id="modal-retirar-dinheiro">
+        <div class="bg-white rounded-3xl w-full max-w-md overflow-hidden shadow-2xl">
+            <div class="bg-gradient-to-r from-red-600 to-red-700 p-6 text-white text-center">
+                <span class="text-5xl block mb-3">💰➖</span>
+                <h3 class="font-black text-xl uppercase tracking-wider">Retirar Dinheiro</h3>
+                <p class="text-xs opacity-90 mt-1">Registrar saída de dinheiro do caixa</p>
+            </div>
+            <div class="p-8">
+                <div class="mb-6">
+                    <label class="block text-[9px] font-black uppercase text-slate-400 mb-2">VALOR</label>
+                    <input type="number" id="valor-retirar" placeholder="0,00" step="0.01" min="0.01"
+                           class="w-full p-4 text-center text-3xl border-2 border-red-200 rounded-2xl font-black outline-none focus:border-red-500">
+                </div>
+                <div class="mb-6">
+                    <label class="block text-[9px] font-black uppercase text-slate-400 mb-2">DESCRIÇÃO</label>
+                    <input type="text" id="descricao-retirar" placeholder="Ex: Pagamento fornecedor..." 
+                           class="w-full p-4 border-2 border-red-200 rounded-xl font-bold text-sm focus:border-red-500 outline-none">
+                </div>
+                <div class="mb-6">
+                    <label class="block text-[9px] font-black uppercase text-slate-400 mb-2">REGISTRADO POR</label>
+                    <select id="operadora-retirar" class="w-full p-4 border-2 border-red-200 rounded-xl font-black text-sm focus:border-red-500 outline-none">
+                        <option value="">SELECIONE</option>
+                        <option value="ALICE">ALICE</option>
+                        <option value="MYLENA">MYLENA</option>
+                        <option value="VALÉRIA">VALÉRIA</option>
+                    </select>
+                </div>
+                <div class="flex gap-3">
+                    <button onclick="fecharModalRetirar()" class="flex-1 btn-secondary py-4 rounded-xl text-sm">CANCELAR</button>
+                    <button onclick="confirmarRetirar()" class="flex-1 btn-danger py-4 rounded-xl text-sm">RETIRAR</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Relatório -->
+    <div id="modal-relatorio">
+        <div class="bg-white rounded-3xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[90vh] shadow-2xl">
+            <div class="bg-gradient-to-r from-slate-900 to-slate-800 p-5 text-white">
+                <div class="flex justify-between items-center">
+                    <div>
+                        <span class="text-[9px] text-pink-400 uppercase tracking-wider block mb-1">RELATÓRIO</span>
+                        <span class="font-black text-pink-400 uppercase tracking-widest text-2xl italic">HISTÓRICO DE ENTREGAS</span>
+                    </div>
+                    <button onclick="fecharModalRelatorio()" class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 transition flex items-center justify-center text-2xl font-black">×</button>
+                </div>
+            </div>
+            <div class="p-5 bg-slate-50 border-b">
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+                    <div>
+                        <label class="block text-[9px] font-black uppercase text-slate-500 mb-1">DATA INICIAL</label>
+                        <input type="date" id="data-inicio" class="w-full p-3 rounded-xl border-2 border-pink-200 font-bold text-sm focus:border-pink-500 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-[9px] font-black uppercase text-slate-500 mb-1">DATA FINAL</label>
+                        <input type="date" id="data-fim" class="w-full p-3 rounded-xl border-2 border-pink-200 font-bold text-sm focus:border-pink-500 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-[9px] font-black uppercase text-slate-500 mb-1">MOTOBOY</label>
+                        <select id="filtro-motoboy-relatorio" class="w-full p-3 rounded-xl border-2 border-pink-200 font-bold text-sm focus:border-pink-500 outline-none">
+                            <option value="todos">TODOS</option>
+                        </select>
+                    </div>
+                    <button onclick="gerarRelatorio()" class="btn-primary py-3 px-6 rounded-xl h-fit">FILTRAR</button>
+                </div>
+            </div>
+            <div id="conteudo-relatorio" class="flex-1 overflow-y-auto p-5 bg-white">
+                <div class="text-center text-slate-400 py-16">
+                    <span class="text-6xl block mb-4">📊</span>
+                    <p class="font-black uppercase text-sm">Selecione um período para gerar o relatório</p>
+                </div>
+            </div>
+            <div class="p-5 bg-slate-50 border-t flex justify-between items-center">
+                <div>
+                    <span class="text-sm font-black uppercase text-slate-500 block">TOTAL DO PERÍODO</span>
+                    <span id="total-periodo" class="text-2xl font-black text-pink-600">R$ 0,00</span>
+                </div>
+                <button onclick="fecharModalRelatorio()" class="btn-secondary py-3 px-6 rounded-xl">FECHAR</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Container Principal -->
+    <div class="max-w-5xl mx-auto">
+        <!-- Header -->
+        <div class="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-t-3xl shadow-2xl overflow-hidden border-b-4 border-pink-500">
+            <div class="p-6 text-white relative">
+                <div class="absolute inset-0 opacity-5">
+                    <svg class="w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none">
+                        <path d="M0 0 L100 100 M100 0 L0 100" stroke="white" stroke-width="0.5"/>
+                    </svg>
+                </div>
+                <div class="relative z-10">
+                    <div class="flex items-center justify-between">
+                        <div class="titulo-com-moto">
+                            <img src="data:image/jpeg;base64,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" alt="Doce Travessura" class="moto-titulo" style="width:64px;height:64px;object-fit:cover;">
+                            <div>
+                                <h1 class="text-3xl font-black uppercase">
+                                    <span class="text-pink-500">Doce</span><span class="text-white">Travessura</span>
+                                </h1>
+                                <p class="text-[10px] text-slate-400 uppercase tracking-wider mt-1">SISTEMA INTEGRADO</p>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <div class="bg-white/10 backdrop-blur-sm rounded-2xl p-4 border border-white/20">
+                                <p class="text-[9px] text-slate-400 uppercase">Faturamento do Dia</p>
+                                <p id="total-geral" class="text-4xl font-black text-pink-400">R$ 0,00</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="flex justify-between items-center mt-6 pt-4 border-t border-slate-700 flex-wrap gap-2">
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <span id="status-backup" class="text-[8px] bg-green-500/20 text-green-400 px-3 py-1.5 rounded-full font-black uppercase tracking-wider border border-green-500/30">
+                                ✅ Sistema Pronto
+                            </span>
+                            <span class="auto-reset-badge flex items-center gap-1">
+                                <span class="animate-pulse">🕐</span> Auto-reset 20:00
+                            </span>
+                            <span id="indicador-data" class="text-[8px] bg-slate-500/20 text-slate-400 px-3 py-1.5 rounded-full font-black uppercase tracking-wider">📅 --</span>
+                            <!-- Badge de polling -->
+                            <span id="poll-badge" class="poll-badge hidden">
+                                <span class="poll-dot"></span> Ao vivo
+                            </span>
+                        </div>
+                        <div class="flex gap-2 flex-wrap">
+                            <button onclick="abrirModalRelatorio()" class="btn-success px-4 py-2 rounded-xl text-[9px] flex items-center gap-1">
+                                <span>📊</span> RELATÓRIO
+                            </button>
+                            <button onclick="abrirModalSenhaExcluir()" class="btn-excluir px-4 py-2 rounded-xl text-[9px] flex items-center gap-1">
+                                <span>🗑️</span> EXCLUIR PENDÊNCIAS
+                            </button>
+                            <button onclick="abrirModalSenha()" class="btn-danger px-4 py-2 rounded-xl text-[9px] flex items-center gap-1">
+                                <span>⚠️</span> ZERAR
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Abas -->
+        <div class="flex gap-1 mt-4">
+            <button id="tab-entregas-btn" onclick="mudarAba('entregas')" class="tab-button active flex-1 py-3 text-sm font-black uppercase">📦 ENTREGAS</button>
+            <button id="tab-caixa-btn"   onclick="mudarAba('caixa')"    class="tab-button inactive flex-1 py-3 text-sm font-black uppercase">💰 GESTÃO DE CAIXA</button>
+        </div>
+
+        <!-- Aba Entregas -->
+        <div id="tab-entregas" class="tab-content">
+            <div id="operation-section" class="hidden">
+                <div id="alerta-dinheiro-container" class="space-y-2 mb-4"></div>
+                <div class="mb-8">
+                    <div class="flex items-center justify-between mb-4">
+                        <h2 class="text-xs font-black uppercase text-slate-400 tracking-wider">
+                            <span class="bg-pink-500 text-white px-3 py-1.5 rounded-lg mr-2">📋</span> FILA DE ENTREGAS
+                        </h2>
+                        <div class="text-[8px] text-slate-400">
+                            <span class="inline-block w-2 h-2 bg-pink-500 rounded-full mr-1"></span> Próximo
+                            <span class="inline-block w-2 h-2 bg-emerald-500 rounded-full ml-2 mr-1"></span> Online
+                        </div>
+                    </div>
+                    <div id="lista-fila" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
+                </div>
+                <button onclick="abrirModal()" class="w-full btn-primary py-8 rounded-2xl mb-8 text-xl flex items-center justify-center gap-3">
+                    <span class="text-2xl">➕</span> NOVA ENTREGA
+                </button>
+                <div>
+                    <div class="flex justify-between items-center mb-3">
+                        <h3 class="text-xs font-black uppercase text-slate-400 tracking-wider flex items-center gap-2">
+                            <span class="bg-slate-200 p-1.5 rounded-lg">📝</span> ATIVIDADES RECENTES
+                        </h3>
+                        <button id="btn-undo" onclick="desfazerAcao()" class="hidden btn-warning px-4 py-2 rounded-lg text-[9px] flex items-center gap-1">
+                            <span>↩️</span> DESFAZER
+                        </button>
+                    </div>
+                    <div id="log-entregas" class="space-y-2 max-h-[300px] overflow-y-auto pr-2"></div>
+                </div>
+            </div>
+            <div id="setup-section" class="p-8 text-center">
+                <div class="text-center mb-8">
+                    <div class="inline-block bg-gradient-to-r from-pink-500 to-pink-600 text-white px-6 py-3 rounded-2xl font-black text-sm mb-4">🚀 INICIAR TURNO</div>
+                    <p class="text-[10px] text-slate-400 uppercase tracking-wider">Selecione a ordem dos motoboys</p>
+                </div>
+                <div id="setup-buttons" class="grid grid-cols-2 gap-3 mb-6"></div>
+                <div class="bg-slate-50 p-6 rounded-2xl border-2 border-dashed border-pink-200 mb-6">
+                    <div class="text-[9px] font-black uppercase text-slate-400 mb-3 text-center">📍 ORDEM DEFINIDA</div>
+                    <div id="order-preview" class="flex flex-wrap gap-2 justify-center min-h-[60px]"></div>
+                </div>
+                <button onclick="confirmarOrdem()" id="btn-confirmar" disabled class="w-full btn-primary py-6 rounded-2xl text-lg">INICIAR OPERAÇÕES</button>
+            </div>
+        </div>
+
+        <!-- Aba Caixa -->
+        <div id="tab-caixa" class="tab-content hidden">
+            <div class="p-4">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                    <div class="bg-gradient-to-br from-emerald-50 to-emerald-100 p-6 rounded-2xl border-2 border-emerald-300 shadow-lg">
+                        <p class="text-[9px] font-black uppercase text-emerald-700 mb-1">SALDO ATUAL</p>
+                        <p id="saldo-caixa" class="text-4xl font-black text-emerald-700">R$ 0,00</p>
+                        <p class="text-[8px] text-emerald-600 mt-2">Dinheiro físico em caixa</p>
+                    </div>
+                    <div class="bg-gradient-to-br from-amber-50 to-amber-100 p-6 rounded-2xl border-2 border-amber-300 shadow-lg">
+                        <p class="text-[9px] font-black uppercase text-amber-700 mb-1">PENDENTE MOTOBOYS</p>
+                        <p id="total-pendente-caixa" class="text-4xl font-black text-amber-700">R$ 0,00</p>
+                        <p class="text-[8px] text-amber-600 mt-2">Aguardando devolução</p>
+                    </div>
+                    <div class="bg-gradient-to-br from-pink-50 to-pink-100 p-6 rounded-2xl border-2 border-pink-300 shadow-lg">
+                        <p class="text-[9px] font-black uppercase text-pink-700 mb-1">FATURAMENTO</p>
+                        <p id="faturamento-caixa" class="text-4xl font-black text-pink-700">R$ 0,00</p>
+                        <p class="text-[8px] text-pink-600 mt-2">Total de entregas</p>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-4 mb-8">
+                    <button onclick="abrirModalAdicionar()" class="btn-caixa py-8 rounded-2xl text-xl flex items-center justify-center gap-3 w-full">
+                        <span class="text-2xl">💰➕</span> ADICIONAR DINHEIRO
+                    </button>
+                    <button onclick="abrirModalRetirar()" class="btn-danger py-8 rounded-2xl text-xl flex items-center justify-center gap-3 w-full">
+                        <span class="text-2xl">💰➖</span> RETIRAR DINHEIRO
+                    </button>
+                </div>
+                <div>
+                    <h3 class="text-xs font-black uppercase text-slate-400 tracking-wider flex items-center gap-2 mb-4">
+                        <span class="bg-emerald-200 p-1.5 rounded-lg">📋</span> HISTÓRICO DE MOVIMENTAÇÕES
+                    </h3>
+                    <div id="historico-caixa" class="space-y-2 max-h-[400px] overflow-y-auto pr-2"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Bairros -->
+    <div id="modal-bairros">
+        <div class="bg-white rounded-3xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh] shadow-2xl">
+            <div class="bg-gradient-to-r from-slate-900 to-slate-800 p-5 text-white">
+                <div class="flex justify-between items-center">
+                    <div>
+                        <span class="text-[9px] text-pink-400 uppercase tracking-wider block mb-1">ENTREGA PARA</span>
+                        <span id="label-motoboy-vez" class="font-black text-pink-400 uppercase tracking-widest text-2xl italic"></span>
+                    </div>
+                    <button onclick="fecharModal()" class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 transition flex items-center justify-center text-2xl font-black">×</button>
+                </div>
+            </div>
+            <div class="search-container p-4 bg-slate-50">
+                <div class="relative">
+                    <span class="absolute left-4 top-1/2 -translate-y-1/2 text-pink-400 text-lg">🔍</span>
+                    <input type="text" id="input-busca" onkeyup="filtrarBairros()" 
+                           placeholder="BUSCAR BAIRRO..." 
+                           class="w-full pl-12 pr-4 py-4 rounded-2xl border-2 border-pink-200 outline-none focus:border-pink-500 font-black uppercase text-xs shadow-inner">
+                </div>
+            </div>
+            <div id="lista-bairros-selecao" class="flex-1 overflow-y-auto p-4 space-y-3 bg-white"></div>
+            <div class="p-5 bg-slate-50 border-t border-slate-200">
+                <div class="flex justify-between items-center mb-4">
+                    <span class="text-sm font-black uppercase text-slate-500">TOTAL DA ROTA:</span>
+                    <span id="valor-parcial-rota" class="text-3xl font-black text-pink-600">R$ 0,00</span>
+                </div>
+                <button id="btn-finalizar-rota" onclick="confirmarRota()" 
+                        class="w-full btn-success py-5 rounded-2xl text-xl disabled:opacity-30 disabled:cursor-not-allowed">
+                    CONFIRMAR ENTREGA
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    // ═══════════════════════════════════════════════════════════════
+    // CONFIGURAÇÕES GLOBAIS
+    // ═══════════════════════════════════════════════════════════════
+    const NomesFixos   = ["BEAN","FABIANO","WANILTON","DANTE"];
+    const Maquinetas   = ["1","2","3","4","5","6"];
+    const SENHA_ZERAR  = "An@196871";
+    const URL_SCRIPT   = "https://script.google.com/macros/s/AKfycbyCs6L98D7mLfScG8Ik_eKPfnkLSNJxfMrAxXLMwm6Tyf2vNTk07E0Y8yRQl2LWgGtUUw/exec";
+
+    // Intervalo de polling (ms) — busca dados novos do servidor
+    const POLL_INTERVAL = 30000; // 30 segundos
+
+    // ═══════════════════════════════════════════════════════════════
+    // ESTADO
+    // ═══════════════════════════════════════════════════════════════
+    let filaGeral           = [];
+    let dadosMotoboys       = {};
+    let faturamentoGlobal   = 0;
+    let historicoLancamentos= [];
+    let rodadaAtiva         = [];
+    let indexEdicao         = null;
+    let valoresPendentes    = [];
+    let historicoDiario     = [];
+    let saldoCaixa          = 0;
+    let historicoCaixa      = [];
+
+    // ═══════════════════════════════════════════════════════════════
+    // FILA DE SALVAMENTO — evita race conditions
+    // ═══════════════════════════════════════════════════════════════
+    let _saveQueue    = Promise.resolve();
+    let _saveTimerSis = null;
+    let _saveTimerCx  = null;
+
+    function agendarSalvamento(tipo = 'sistema') {
+        if (tipo === 'caixa') {
+            clearTimeout(_saveTimerCx);
+            _saveTimerCx = setTimeout(() => _executarSalvamento('caixa'), 400);
+        } else {
+            clearTimeout(_saveTimerSis);
+            _saveTimerSis = setTimeout(() => _executarSalvamento('sistema'), 400);
+        }
+    }
+
+    function _executarSalvamento(tipo) {
+        _saveQueue = _saveQueue.then(() => {
+            setSyncStatus('saving');
+            if (tipo === 'caixa') {
+                return _salvarCaixaServidor();
+            } else {
+                return _salvarSistemaServidor();
+            }
+        }).then(() => {
+            setSyncStatus('saved');
+            setTimeout(() => setSyncStatus('idle'), 2500);
+        }).catch(err => {
+            console.error('Erro ao salvar:', err);
+            setSyncStatus('error');
+        });
+    }
+
+    function _salvarSistemaServidor() {
+        const payload = {
+            filaGeral, dadosMotoboys, faturamentoGlobal,
+            rodadaAtiva, historicoLancamentos, valoresPendentes
+        };
+        localStorage.setItem('doceTravessura_cache', JSON.stringify(payload));
+
+        return fetch(URL_SCRIPT, {
+            method: 'POST',
+            body: JSON.stringify({
+                acao: 'salvar', aba: 'SISTEMA',
+                dados: [[JSON.stringify(payload)]]
+            })
+        }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); });
+    }
+
+    function _salvarCaixaServidor() {
+        const dados = historicoCaixa.map(m => [m.data, m.tipo, m.valor, m.descricao, m.operadora]);
+        localStorage.setItem('doceTravessura_caixa_cache', JSON.stringify(historicoCaixa));
+
+        return fetch(URL_SCRIPT, {
+            method: 'POST',
+            body: JSON.stringify({ acao: 'salvar', aba: 'CAIXA', dados })
+        }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); });
+    }
+
+    // Atalhos usados pelo código legado
+    function salvarTudoNoServidor() { agendarSalvamento('sistema'); }
+    function salvarCaixa()          { agendarSalvamento('caixa');   }
+
+    // ═══════════════════════════════════════════════════════════════
+    // INDICADOR DE SYNC
+    // ═══════════════════════════════════════════════════════════════
+    const syncMsgs = {
+        idle:    'Salvo',
+        saving:  'Salvando...',
+        saved:   'Salvo ✓',
+        error:   'Erro ao salvar',
+        syncing: 'Sincronizando...'
+    };
+    function setSyncStatus(state) {
+        const el = document.getElementById('sync-status');
+        el.className = state;
+        document.getElementById('sync-msg').textContent = syncMsgs[state] || state;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // CARREGAMENTO INICIAL — cache → UI → servidor → UI (sem piscar)
+    // ═══════════════════════════════════════════════════════════════
+    function aplicarDadosSistema(b) {
+        filaGeral            = b.filaGeral            || [];
+        dadosMotoboys        = b.dadosMotoboys        || {};
+        faturamentoGlobal    = b.faturamentoGlobal    || 0;
+        rodadaAtiva          = b.rodadaAtiva          || [];
+        historicoLancamentos = b.historicoLancamentos || [];
+        valoresPendentes     = b.valoresPendentes     || [];
+    }
+
+    function aplicarDadosCaixa(lista) {
+        historicoCaixa = lista;
+        saldoCaixa = lista.reduce((acc, m) => m.tipo === 'entrada' ? acc + m.valor : acc - m.valor, 0);
+    }
+
+    function carregarBackup() {
+        // 1. Cache local → UI imediata
+        const cache = localStorage.getItem('doceTravessura_cache');
+        if (cache) {
+            try {
+                aplicarDadosSistema(JSON.parse(cache));
+                filaGeral.length > 0 ? mostrarOperacao() : mostrarSetup();
+                renderizarFila();
+                atualizarAlertasDinheiro();
+            } catch(e) { mostrarSetup(); }
+        } else {
+            mostrarSetup();
+        }
+
+        // 2. Servidor → atualiza sem piscar + captura versão inicial
+        setSyncStatus('syncing');
+        fetch(`${URL_SCRIPT}?acao=carregar&aba=SISTEMA`)
+            .then(r => r.json())
+            .then(dados => {
+                if (dados && dados.length > 0) {
+                    const b = JSON.parse(dados[0][0]);
+                    aplicarDadosSistema(b);
+                    localStorage.setItem('doceTravessura_cache', JSON.stringify(b));
+                    filaGeral.length > 0 ? mostrarOperacao() : mostrarSetup();
+                    renderizarFila();
+                    atualizarAlertasDinheiro();
+                    atualizarCaixa();
+                }
+                // Captura versão inicial para o polling não recarregar na abertura
+                return fetch(`${URL_SCRIPT}?acao=ping`);
+            })
+            .then(r => r.json())
+            .then(res => {
+                _versaoSistema = res.versao_sistema || "0";
+                _versaoCaixa   = res.versao_caixa   || "0";
+                setSyncStatus('saved');
+                setTimeout(() => setSyncStatus('idle'), 2000);
+                document.getElementById('loading').style.display = 'none';
+            })
+            .catch(() => {
+                setSyncStatus('error');
+                document.getElementById('loading').style.display = 'none';
+            });
+    }
+
+    function carregarCaixa() {
+        const cache = localStorage.getItem('doceTravessura_caixa_cache');
+        if (cache) {
+            try { aplicarDadosCaixa(JSON.parse(cache)); atualizarCaixa(); } catch(e) {}
+        }
+
+        fetch(`${URL_SCRIPT}?acao=carregar&aba=CAIXA`)
+            .then(r => r.json())
+            .then(dados => {
+                const lista = (dados || []).map(l => ({
+                    data: l[0], tipo: l[1],
+                    valor: parseFloat(l[2]),
+                    descricao: l[3], operadora: l[4]
+                }));
+                aplicarDadosCaixa(lista);
+                localStorage.setItem('doceTravessura_caixa_cache', JSON.stringify(lista));
+                atualizarCaixa();
+            })
+            .catch(() => {});
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // POLLING — ping leve (só verifica versão, não baixa tudo)
+    // ═══════════════════════════════════════════════════════════════
+    let _pollAtivo       = false;
+    let _versaoSistema   = "0";
+    let _versaoCaixa     = "0";
+
+    function iniciarPolling() {
+        if (_pollAtivo) return;
+        _pollAtivo = true;
+        document.getElementById('poll-badge').classList.remove('hidden');
+        setInterval(pollServidor, POLL_INTERVAL);
+    }
+
+    function pollServidor() {
+        // Não faz poll se há um save pendente na fila
+        if (_saveTimerSis || _saveTimerCx) return;
+
+        fetch(`${URL_SCRIPT}?acao=ping`)
+            .then(r => r.json())
+            .then(res => {
+                const novaSis = res.versao_sistema || "0";
+                const novaCx  = res.versao_caixa   || "0";
+
+                // Só recarrega se versão mudou (outra atendente salvou)
+                if (novaSis !== _versaoSistema) {
+                    _versaoSistema = novaSis;
+                    _recarregarSistema();
+                }
+                if (novaCx !== _versaoCaixa) {
+                    _versaoCaixa = novaCx;
+                    _recarregarCaixa();
+                }
+            })
+            .catch(() => {});
+    }
+
+    function _recarregarSistema() {
+        fetch(`${URL_SCRIPT}?acao=carregar&aba=SISTEMA`)
+            .then(r => r.json())
+            .then(dados => {
+                if (!dados || dados.length === 0) return;
+                const b = JSON.parse(dados[0][0]);
+                aplicarDadosSistema(b);
+                localStorage.setItem('doceTravessura_cache', JSON.stringify(b));
+                filaGeral.length > 0 ? mostrarOperacao() : mostrarSetup();
+                renderizarFila();
+                atualizarAlertasDinheiro();
+                atualizarCaixa();
+                // Pisca o badge "Ao vivo" para sinalizar atualização
+                const badge = document.getElementById('poll-badge');
+                badge.style.background = 'rgba(16,185,129,0.3)';
+                setTimeout(() => badge.style.background = '', 1000);
+            })
+            .catch(() => {});
+    }
+
+    function _recarregarCaixa() {
+        fetch(`${URL_SCRIPT}?acao=carregar&aba=CAIXA`)
+            .then(r => r.json())
+            .then(dados => {
+                const lista = (dados || []).map(l => ({
+                    data: l[0], tipo: l[1],
+                    valor: parseFloat(l[2]),
+                    descricao: l[3], operadora: l[4]
+                }));
+                aplicarDadosCaixa(lista);
+                localStorage.setItem('doceTravessura_caixa_cache', JSON.stringify(lista));
+                atualizarCaixa();
+            })
+            .catch(() => {});
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // TABELA DE BAIRROS
+    // ═══════════════════════════════════════════════════════════════
+    const TabelaBairros = [
+        {n:"⚠️ PULAR A VEZ", v:0},
+        {n:"13 de Julho",v:10},{n:"17 de Março",v:21},{n:"18 do Forte",v:8},{n:"Aeroporto",v:19},
+        {n:"Av. Barão de Maruim",v:8},{n:"Atalaia Nova",v:14},{n:"Atalaia Orla",v:16},{n:"Aruanã",v:21},
+        {n:"Alameda Jardins",v:14},{n:"Albano Franco",v:12},{n:"Alphaville 1",v:16},{n:"Alphaville 2",v:13},
+        {n:"Augusto Franco",v:14},{n:"Bugio",v:11},{n:"Barra dos Coqueiros",v:10},{n:"Bairro América",v:10},
+        {n:"Boa Viagem",v:20},{n:"Cirurgia",v:10},{n:"Centro",v:7},{n:"Capucho",v:12},
+        {n:"Cidade Nova",v:8},{n:"Castelo Branco",v:10},{n:"Coqueiral",v:7},{n:"Conj. Jardim",v:20},
+        {n:"Coroa do Meio",v:13},{n:"Conj. JK",v:10},{n:"Detran",v:11},{n:"Dom Luciano",v:10},
+        {n:"D.I.A",v:13},{n:"Eduardo Gomes",v:16},{n:"Estrada da Cabrita",v:15},{n:"Farolândia",v:14},
+        {n:"Fernando Collor",v:14},{n:"Fórum Maracaju",v:7},{n:"Getúlio Vargas",v:9},{n:"G. Barbosa Santa Maria",v:16},
+        {n:"Grageru",v:11},{n:"Hospital João Alves",v:11},{n:"Inácio Barbosa",v:13},{n:"Industrial",v:5},
+        {n:"João Alves",v:12},{n:"Japãozinho",v:8},{n:"José Conrado de Araújo",v:10},{n:"Jardins",v:10},
+        {n:"Jardim Centenário",v:11},{n:"Jabotiana",v:13},{n:"Lamarão",v:9},{n:"Luzia",v:11},
+        {n:"Maikai cond./resort",v:15},{n:"Médice",v:12},{n:"Marivan",v:16},{n:"Multidão",v:12},
+        {n:"M. Freire 1",v:10},{n:"M. Freire 2",v:9},{n:"M. Freire 3",v:13},{n:"Maracaju",v:8},
+        {n:"Madri Paulina",v:18},{n:"Mosqueiro",v:25},{n:"Novo Paraíso",v:11},{n:"Novo Horizonte",v:15},
+        {n:"Olimar",v:10},{n:"Orlando Dantas",v:14},{n:"Olaria",v:12},{n:"Prisco Viana",v:10},
+        {n:"Praia da Costa",v:11},{n:"Pau Ferro",v:8},{n:"Porto Dantas",v:6},{n:"Ponto Novo",v:11},
+        {n:"Pereira Lobo",v:9},{n:"Piabetá",v:12},{n:"Palestina",v:7},{n:"Palestina Socorro",v:25},
+        {n:"Rosa Else",v:15},{n:"Rosa Maria",v:15},{n:"Rod. Velha",v:7},{n:"Rod. Nova",v:12},
+        {n:"Siqueira Campos",v:9},{n:"São Conrado",v:13},{n:"São Carlos",v:10},{n:"São José",v:9},
+        {n:"Suissa",v:10},{n:"São Brás",v:10},{n:"Salgado Filho",v:10},{n:"Santa Tereza",v:16},
+        {n:"Santo Antônio",v:6},{n:"Santos Dumont",v:9},{n:"Santa Maria",v:16},{n:"Santa Lucia",v:15},
+        {n:"Sol Nascente",v:13},{n:"Soledade",v:10},{n:"Socorro Sede",v:22},{n:"Shopping Jardins",v:10},
+        {n:"Shopping Riomar",v:10},{n:"Shopping Prêmio",v:10},{n:"Parque Shopping",v:6},
+        {n:"Taiçoca de fora",v:16},{n:"Taiçoca de dentro",v:16},{n:"Tijuquinha",v:16},{n:"Veneza",v:12},
+        {n:"Vida Nova Sobrado",v:14},{n:"Fabise",v:20}
+    ].sort((a,b) => a.n.includes("⚠️") ? -1 : a.n.localeCompare(b.n));
+
+    // ═══════════════════════════════════════════════════════════════
+    // INTERFACE — CAIXA
+    // ═══════════════════════════════════════════════════════════════
+    function atualizarCaixa() {
+        document.getElementById('saldo-caixa').innerText = `R$ ${saldoCaixa.toFixed(2)}`;
+        const pendTotal = valoresPendentes.filter(v => v.status === 'pendente').reduce((acc,v) => acc+v.valor, 0);
+        document.getElementById('total-pendente-caixa').innerText = `R$ ${pendTotal.toFixed(2)}`;
+        document.getElementById('faturamento-caixa').innerText = `R$ ${faturamentoGlobal.toFixed(2)}`;
+
+        const container = document.getElementById('historico-caixa');
+        if (historicoCaixa.length === 0) {
+            container.innerHTML = '<div class="text-center text-slate-400 py-8 text-sm">Nenhuma movimentação registrada</div>';
+            return;
+        }
+        container.innerHTML = [...historicoCaixa]
+            .sort((a,b) => new Date(b.data) - new Date(a.data))
+            .map(m => `
+                <div class="flex justify-between items-center p-4 border rounded-xl ${m.tipo==='entrada'?'bg-green-50 border-green-200':'bg-red-50 border-red-200'} hover:shadow-md transition">
+                    <div class="flex-1">
+                        <div class="flex items-center gap-2">
+                            <span class="font-black text-sm ${m.tipo==='entrada'?'text-green-600':'text-red-600'}">
+                                ${m.tipo==='entrada'?'💰 ENTRADA':'💸 SAÍDA'}
+                            </span>
+                            <span class="badge-operadora">${m.operadora}</span>
+                        </div>
+                        <p class="font-bold text-xs text-slate-700 mt-1">${m.descricao}</p>
+                        <p class="text-[8px] text-slate-500 mt-1">${m.data}</p>
+                    </div>
+                    <span class="font-black text-lg ${m.tipo==='entrada'?'text-green-600':'text-red-600'}">
+                        ${m.tipo==='entrada'?'+':'-'} R$ ${m.valor.toFixed(2)}
+                    </span>
+                </div>`).join('');
+    }
+
+    function abrirModalAdicionar() {
+        document.getElementById('modal-adicionar-dinheiro').style.display = 'flex';
+        ['valor-adicionar','descricao-adicionar'].forEach(id => document.getElementById(id).value = '');
+        document.getElementById('operadora-adicionar').value = '';
+    }
+    function fecharModalAdicionar() { document.getElementById('modal-adicionar-dinheiro').style.display = 'none'; }
+    function confirmarAdicionar() {
+        const valor     = parseFloat(document.getElementById('valor-adicionar').value);
+        const descricao = document.getElementById('descricao-adicionar').value.trim();
+        const operadora = document.getElementById('operadora-adicionar').value;
+        if (!valor || valor <= 0) { alert('Informe um valor válido!'); return; }
+        if (!descricao)           { alert('Informe uma descrição!'); return; }
+        if (!operadora)           { alert('Selecione a operadora!'); return; }
+        saldoCaixa += valor;
+        historicoCaixa.push({ data: new Date().toLocaleString(), tipo: 'entrada', valor, descricao, operadora });
+        salvarCaixa(); fecharModalAdicionar(); atualizarCaixa();
+    }
+
+    function abrirModalRetirar() {
+        document.getElementById('modal-retirar-dinheiro').style.display = 'flex';
+        ['valor-retirar','descricao-retirar'].forEach(id => document.getElementById(id).value = '');
+        document.getElementById('operadora-retirar').value = '';
+    }
+    function fecharModalRetirar() { document.getElementById('modal-retirar-dinheiro').style.display = 'none'; }
+    function confirmarRetirar() {
+        const valor     = parseFloat(document.getElementById('valor-retirar').value);
+        const descricao = document.getElementById('descricao-retirar').value.trim();
+        const operadora = document.getElementById('operadora-retirar').value;
+        if (!valor || valor <= 0)  { alert('Informe um valor válido!'); return; }
+        if (valor > saldoCaixa)    { alert('Saldo insuficiente!'); return; }
+        if (!descricao)            { alert('Informe uma descrição!'); return; }
+        if (!operadora)            { alert('Selecione a operadora!'); return; }
+        saldoCaixa -= valor;
+        historicoCaixa.push({ data: new Date().toLocaleString(), tipo: 'saida', valor, descricao, operadora });
+        salvarCaixa(); fecharModalRetirar(); atualizarCaixa();
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // ABAS
+    // ═══════════════════════════════════════════════════════════════
+    function mudarAba(aba) {
+        const isEntregas = aba === 'entregas';
+        document.getElementById('tab-entregas').classList.toggle('hidden', !isEntregas);
+        document.getElementById('tab-caixa').classList.toggle('hidden', isEntregas);
+        document.getElementById('tab-entregas-btn').className = 'tab-button flex-1 py-3 text-sm font-black uppercase ' + (isEntregas ? 'active' : 'inactive');
+        document.getElementById('tab-caixa-btn').className    = 'tab-button flex-1 py-3 text-sm font-black uppercase ' + (!isEntregas ? 'active' : 'inactive');
+        if (!isEntregas) atualizarCaixa();
+    }
+
+    function atualizarIndicadorData() {
+        document.getElementById('indicador-data').innerHTML = `📅 ${new Date().toLocaleDateString('pt-BR')}`;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // PENDÊNCIAS
+    // ═══════════════════════════════════════════════════════════════
+    function excluirTodasPendencias() {
+        if (valoresPendentes.length === 0) { alert('Não há pendências!'); return; }
+        if (!confirm('Excluir TODAS as pendências?')) return;
+        const qt = valoresPendentes.length;
+        const tot = valoresPendentes.reduce((a,v) => a+v.valor, 0);
+        valoresPendentes = [];
+        historicoLancamentos = historicoLancamentos.map(l => ({...l, dinheiroPendente: false, valorDinheiro: 0}));
+        salvarTudoNoServidor();
+        renderizarFila(); atualizarAlertasDinheiro(); atualizarCaixa();
+        alert(`🗑️ ${qt} pendência(s) excluída(s) (R$ ${tot.toFixed(2)})`);
+    }
+
+    function abrirModalSenhaExcluir() {
+        document.getElementById('modal-senha-excluir').style.display = 'flex';
+        document.getElementById('senha-excluir-input').value = '';
+        document.getElementById('senha-excluir-erro').classList.add('hidden');
+        document.getElementById('senha-excluir-input').focus();
+    }
+    function fecharModalSenhaExcluir() { document.getElementById('modal-senha-excluir').style.display = 'none'; }
+    function verificarSenhaExcluir() {
+        const s = document.getElementById('senha-excluir-input').value;
+        if (s === SENHA_ZERAR) { fecharModalSenhaExcluir(); excluirTodasPendencias(); }
+        else {
+            document.getElementById('senha-excluir-erro').classList.remove('hidden');
+            document.getElementById('senha-excluir-input').value = '';
+            document.getElementById('senha-excluir-input').focus();
+        }
+    }
+
+    function abrirModalSenha() {
+        document.getElementById('modal-senha').style.display = 'flex';
+        document.getElementById('senha-input').value = '';
+        document.getElementById('senha-erro').classList.add('hidden');
+        document.getElementById('senha-input').focus();
+    }
+    function fecharModalSenha() { document.getElementById('modal-senha').style.display = 'none'; }
+    function verificarSenhaZerar() {
+        const s = document.getElementById('senha-input').value;
+        if (s === SENHA_ZERAR) { fecharModalSenha(); resetarSistema(); }
+        else {
+            document.getElementById('senha-erro').classList.remove('hidden');
+            document.getElementById('senha-input').value = '';
+            document.getElementById('senha-input').focus();
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // RELATÓRIO
+    // ═══════════════════════════════════════════════════════════════
+    function abrirModalRelatorio() {
+        document.getElementById('modal-relatorio').style.display = 'flex';
+        const hoje = new Date().toISOString().split('T')[0];
+        document.getElementById('data-inicio').value = hoje;
+        document.getElementById('data-fim').value = hoje;
+        const sel = document.getElementById('filtro-motoboy-relatorio');
+        sel.innerHTML = '<option value="todos">TODOS</option>';
+        NomesFixos.forEach(m => sel.innerHTML += `<option value="${m}">${m}</option>`);
+        gerarRelatorio();
+    }
+    function fecharModalRelatorio() { document.getElementById('modal-relatorio').style.display = 'none'; }
+
+    function gerarRelatorio() {
+        const dataInicio = document.getElementById('data-inicio').value;
+        const dataFim    = document.getElementById('data-fim').value;
+        const filtroM    = document.getElementById('filtro-motoboy-relatorio').value;
+        if (!dataInicio || !dataFim) return;
+
+        const inicio = new Date(dataInicio); inicio.setHours(0,0,0,0);
+        const fim    = new Date(dataFim);    fim.setHours(23,59,59,999);
+
+        let todas = [...historicoLancamentos];
+        historicoDiario.forEach(d => { if (d.entregas) todas = [...todas, ...d.entregas]; });
+
+        let filtradas = todas.filter(e => {
+            const dt = new Date(e.data || e.timestamp || Date.now());
+            return dt >= inicio && dt <= fim;
+        });
+        if (filtroM !== 'todos') filtradas = filtradas.filter(e => e.motoboy === filtroM);
+
+        const conteudo = document.getElementById('conteudo-relatorio');
+        if (filtradas.length === 0) {
+            conteudo.innerHTML = '<div class="text-center text-slate-400 py-16"><span class="text-6xl block mb-4">📭</span><p class="font-black uppercase text-sm">Nenhuma entrega no período</p></div>';
+            document.getElementById('total-periodo').innerText = 'R$ 0,00';
+            return;
+        }
+
+        const porMotoboy = {};
+        filtradas.forEach(e => {
+            if (!porMotoboy[e.motoboy]) porMotoboy[e.motoboy] = { total: 0, entregas: [], dinheiroPendente: 0 };
+            porMotoboy[e.motoboy].total += e.valorTotal;
+            porMotoboy[e.motoboy].entregas.push(e);
+            if (e.dinheiroPendente) porMotoboy[e.motoboy].dinheiroPendente += e.valorDinheiro || 0;
+        });
+
+        const totalGeral = filtradas.reduce((a,e) => a+e.valorTotal, 0);
+        const pendTotal  = valoresPendentes.filter(v => v.status==='pendente').reduce((a,v) => a+v.valor, 0);
+
+        let html = `<div class="space-y-6">
+            <div class="bg-gradient-to-r from-pink-50 to-pink-100 p-6 rounded-2xl border-2 border-pink-200">
+                <div class="grid grid-cols-4 gap-4 text-center">
+                    <div class="bg-white rounded-xl p-4 shadow-sm">
+                        <p class="text-[9px] font-black uppercase text-slate-500">Total Entregas</p>
+                        <p class="text-3xl font-black text-pink-600">${filtradas.length}</p>
+                    </div>
+                    <div class="bg-white rounded-xl p-4 shadow-sm">
+                        <p class="text-[9px] font-black uppercase text-slate-500">Média por Entrega</p>
+                        <p class="text-3xl font-black text-pink-600">R$ ${(totalGeral/filtradas.length).toFixed(2)}</p>
+                    </div>
+                    <div class="bg-white rounded-xl p-4 shadow-sm">
+                        <p class="text-[9px] font-black uppercase text-slate-500">Motoboys Ativos</p>
+                        <p class="text-3xl font-black text-pink-600">${Object.keys(porMotoboy).length}</p>
+                    </div>
+                    <div class="bg-white rounded-xl p-4 shadow-sm">
+                        <p class="text-[9px] font-black uppercase text-slate-500">Dinheiro Pendente</p>
+                        <p class="text-3xl font-black text-amber-600">R$ ${pendTotal.toFixed(2)}</p>
+                    </div>
+                </div>
+            </div>`;
+
+        Object.entries(porMotoboy).forEach(([motoboy, dados]) => {
+            html += `<div class="border-2 border-pink-200 rounded-2xl overflow-hidden">
+                <div class="bg-gradient-to-r from-slate-900 to-slate-800 text-white p-4 flex justify-between items-center">
+                    <span class="font-black text-pink-400 uppercase text-lg">${motoboy}</span>
+                    <div class="text-right">
+                        <span class="font-black text-xl bg-white/10 px-4 py-2 rounded-xl">R$ ${dados.total.toFixed(2)}</span>
+                        ${dados.dinheiroPendente>0?`<p class="text-[8px] text-amber-400 mt-1">💰 R$ ${dados.dinheiroPendente.toFixed(2)} em dinheiro</p>`:''}
+                    </div>
+                </div>
+                <div class="divide-y divide-slate-100 max-h-60 overflow-y-auto">`;
+
+            dados.entregas.slice(0,10).forEach(e => {
+                const pend = valoresPendentes.find(v => v.id === e.id);
+                const ult  = pend?.historico?.slice(-1)[0];
+                html += `<div class="p-4 flex justify-between items-center text-sm hover:bg-slate-50">
+                    <div>
+                        <div class="font-medium text-slate-700">${e.bairros}</div>
+                        <div class="flex gap-2 mt-1 flex-wrap">
+                            ${e.dinheiroPendente?'<span class="text-[8px] font-black text-amber-600">💰 Dinheiro</span>':''}
+                            ${ult?`<span class="text-[8px] font-black text-green-600">✅ Pago (${ult.operadora})</span>`:''}
+                        </div>
+                        ${ult?`<div class="historico-pagamento mt-2">
+                            <p class="font-black text-[7px] text-indigo-600">${ult.operadora} • ${new Date(ult.data).toLocaleString()}</p>
+                            <p class="text-[7px] text-slate-600">${ult.tipo==='parcial'?'Parcial':'Integral'} - R$ ${ult.valor.toFixed(2)}</p>
+                        </div>`:''}
+                    </div>
+                    <span class="font-black text-pink-600 bg-pink-50 px-3 py-1.5 rounded-lg">R$ ${e.valorTotal.toFixed(2)}</span>
+                </div>`;
+            });
+            if (dados.entregas.length > 10) html += `<div class="p-2 text-center text-[8px] text-slate-400">... mais ${dados.entregas.length-10} entregas</div>`;
+            html += `</div></div>`;
+        });
+
+        html += `</div>`;
+        conteudo.innerHTML = html;
+        document.getElementById('total-periodo').innerText = `R$ ${totalGeral.toFixed(2)}`;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // VIRADA DE DIA (AUTO-RESET 20:00)
+    // ═══════════════════════════════════════════════════════════════
+    function verificarViradaDia() {
+        const agora = new Date();
+        if (agora.getHours() === 20 && agora.getMinutes() === 0) realizarViradaDia();
+    }
+    setInterval(verificarViradaDia, 60000);
+
+    function realizarViradaDia() {
+        if (historicoLancamentos.length > 0 || valoresPendentes.length > 0) {
+            historicoDiario.push({
+                data: new Date().toLocaleDateString('pt-BR'),
+                timestamp: Date.now(),
+                entregas: [...historicoLancamentos],
+                faturamento: faturamentoGlobal,
+                valoresMotoboys: Object.fromEntries(Object.entries(dadosMotoboys).map(([n,d]) => [n, d.ganhos])),
+                valoresPendentes: [...valoresPendentes]
+            });
+            filaGeral.forEach(n => { if (dadosMotoboys[n]) dadosMotoboys[n].ganhos = 0; });
+            faturamentoGlobal   = 0;
+            historicoLancamentos= [];
+            valoresPendentes    = valoresPendentes.filter(v => v.status === 'pendente');
+            salvarTudoNoServidor();
+            renderizarFila(); atualizarAlertasDinheiro(); atualizarCaixa();
+            alert('🕐 Sistema resetado às 20:00. Dados salvos!');
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // PAGAMENTO PENDENTE
+    // ═══════════════════════════════════════════════════════════════
+    function abrirModalPagamento(pendenciaId) {
+        const p = valoresPendentes.find(v => v.id == pendenciaId);
+        if (!p) { alert('Pendência não encontrada!'); return; }
+        document.getElementById('modal-pagamento').style.display = 'flex';
+        document.getElementById('modal-pagamento-motoboy').innerText = p.motoboy;
+        document.getElementById('modal-pagamento-valor').innerText = `R$ ${p.valor.toFixed(2)}`;
+        document.getElementById('campo-valor-parcial').classList.add('hidden');
+        document.querySelectorAll('input[name="tipo-pagamento"]').forEach(r => r.checked = false);
+        document.getElementById('operadora-pagamento').value = '';
+        document.getElementById('valor-parcial-pagamento').value = '';
+        window.pendenciaAtualId = pendenciaId;
+    }
+    function fecharModalPagamento() {
+        document.getElementById('modal-pagamento').style.display = 'none';
+        window.pendenciaAtualId = null;
+    }
+    function confirmarPagamento() {
+        const tipo     = document.querySelector('input[name="tipo-pagamento"]:checked')?.value;
+        const operadora= document.getElementById('operadora-pagamento').value;
+        const p        = valoresPendentes.find(v => v.id == window.pendenciaAtualId);
+        if (!tipo || !operadora) { alert('Selecione tipo e operadora!'); return; }
+        if (!p) return;
+        if (!p.historico) p.historico = [];
+        if (tipo === 'parcial') {
+            const vp = parseFloat(document.getElementById('valor-parcial-pagamento').value);
+            if (!vp || vp <= 0) { alert('Informe o valor recebido!'); return; }
+            p.valor -= vp;
+            p.historico.push({ data: new Date().toLocaleString(), operadora, tipo: 'parcial', valor: vp });
+            if (p.valor <= 0) p.status = 'pago';
+        } else {
+            p.historico.push({ data: new Date().toLocaleString(), operadora, tipo, valor: p.valor });
+            p.status = 'pago';
+        }
+        salvarTudoNoServidor();
+        fecharModalPagamento();
+        atualizarAlertasDinheiro(); renderizarFila(); atualizarCaixa();
+    }
+
+    function atualizarAlertasDinheiro() {
+        const container = document.getElementById('alerta-dinheiro-container');
+        const pendentes = valoresPendentes.filter(v => v.status === 'pendente' && v.valor > 0);
+        if (pendentes.length === 0) { container.innerHTML = ''; return; }
+        container.innerHTML = pendentes.map(p => {
+            const ult = p.historico?.slice(-1)[0];
+            return `<div class="alerta-dinheiro p-4 rounded-xl flex justify-between items-center" onclick="abrirModalPagamento('${p.id}')">
+                <div class="flex items-center gap-3">
+                    <span class="text-2xl">💰</span>
+                    <div>
+                        <p class="font-black text-sm uppercase text-amber-800">${p.motoboy}</p>
+                        <p class="text-[9px] font-bold text-amber-700">Dinheiro: R$ ${p.valor.toFixed(2)}</p>
+                        <p class="text-[8px] text-amber-600 mt-1">🕐 ${p.data}</p>
+                        ${ult?`<div class="mt-1 text-[7px] text-indigo-600">Último: ${ult.operadora} - R$ ${ult.valor.toFixed(2)}</div>`:''}
+                    </div>
+                </div>
+                <div class="text-right">
+                    <span class="badge-pendente">PENDENTE</span>
+                    <p class="text-[8px] text-amber-600 mt-1">Clique para registrar</p>
+                </div>
+            </div>`;
+        }).join('');
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // FILA
+    // ═══════════════════════════════════════════════════════════════
+    function renderizarFila() {
+        const l = document.getElementById('lista-fila'); l.innerHTML = '';
+        if (rodadaAtiva.length === 0) rodadaAtiva = filaGeral.filter(n => dadosMotoboys[n]?.online);
+        const proximo = rodadaAtiva[0];
+
+        filaGeral.forEach(n => {
+            const info      = dadosMotoboys[n] || { online: false, ganhos: 0 };
+            const isP       = n === proximo;
+            const isOff     = !info.online;
+            const naRodada  = rodadaAtiva.includes(n);
+            const pend      = valoresPendentes.find(v => v.motoboy===n && v.status==='pendente' && v.valor>0);
+            const temPend   = !!pend;
+            const ult       = pend?.historico?.slice(-1)[0];
+
+            let statusMsg = isOff ? 'OFFLINE' : (naRodada ? `R$ ${info.ganhos.toFixed(2)}` : `ESPERA: R$ ${info.ganhos.toFixed(2)}`);
+            if (temPend) statusMsg += ` ⚠️ R$ ${pend.valor.toFixed(2)}`;
+
+            const classe = isOff ? 'motoboy-off' : (isP ? 'proximo-da-vez' : (naRodada ? 'na-fila' : 'na-espera'));
+
+            l.innerHTML += `<div class="p-4 rounded-xl transition-all ${classe} ${temPend?'border-amber-400 border-2':''}">
+                <div class="flex justify-between items-start mb-2">
+                    <p class="font-black text-sm uppercase">${n}</p>
+                    <input type="checkbox" ${info.online?'checked':''} onchange="toggleM('${n}')" class="w-5 h-5 cursor-pointer accent-pink-500">
+                </div>
+                <p class="text-[10px] font-bold text-slate-500 mt-1 uppercase flex items-center gap-1">
+                    <span class="inline-block w-2 h-2 rounded-full ${isOff?'bg-red-500':(isP?'bg-pink-500':'bg-slate-400')}"></span> ${statusMsg}
+                </p>
+                ${ult?`<p class="text-[7px] text-indigo-600 mt-1">Último pgto: ${ult.operadora}</p>`:''}
+            </div>`;
+        });
+
+        if (proximo) document.getElementById('label-motoboy-vez').innerText = proximo;
+        atualizarLogVisual();
+        document.getElementById('total-geral').innerText = `R$ ${faturamentoGlobal.toFixed(2)}`;
+    }
+
+    function toggleM(nome) {
+        if (!dadosMotoboys[nome]) dadosMotoboys[nome] = { online: true, ganhos: 0 };
+        dadosMotoboys[nome].online = !dadosMotoboys[nome].online;
+        if (!dadosMotoboys[nome].online) rodadaAtiva = rodadaAtiva.filter(n => n !== nome);
+        renderizarFila(); salvarTudoNoServidor(); atualizarCaixa();
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // MODAL BAIRROS / ROTA
+    // ═══════════════════════════════════════════════════════════════
+    function abrirEdicao(index) {
+        indexEdicao = index;
+        abrirModal();
+        document.getElementById('label-motoboy-vez').innerText = `EDITANDO: ${historicoLancamentos[index].motoboy}`;
+        gerarBairros();
+    }
+
+    function abrirModal() {
+        document.getElementById('modal-bairros').style.display = 'flex';
+        document.getElementById('input-busca').value = '';
+        document.querySelectorAll('.b-cb').forEach(cb => cb.checked = false);
+        document.querySelectorAll('[id^="campos-"]').forEach(c => c.classList.add('hidden'));
+        filtrarBairros(); atualizarSoma();
+    }
+
+    function confirmarRota() {
+        const mLabel = document.getElementById('label-motoboy-vez').innerText;
+        const motoboyNome = mLabel.replace('EDITANDO: ', '');
+        const its = []; let temDinheiro = false, valorDinheiro = 0;
+
+        document.querySelectorAll('.b-cb:checked').forEach(c => {
+            const i = c.id.split('-')[1];
+            const bairroNome = c.value;
+            const tx  = parseFloat(document.getElementById(`val-${i}`).value);
+            const obs = document.getElementById(`obs-${i}`).value;
+
+            if (bairroNome.includes('⚠️')) {
+                its.push({ bairro: bairroNome, valor: 0, pagamento: 'PULO', taxa: 0,
+                    clientes: [], obs });
+            } else {
+                // Coleta todos os clientes deste bairro
+                const container = document.getElementById(`clientes-${i}`);
+                const blocos = container ? container.querySelectorAll('.cliente-bloco') : [];
+                const taxaBase = parseFloat(document.getElementById(`val-${i}`).dataset.base || tx);
+                const clientes = [];
+
+                blocos.forEach((_, ci) => {
+                    const cid = `${i}_${ci}`;
+                    const p = document.getElementById(`pag-${cid}`)?.value || '';
+                    const tel = document.getElementById(`cli-${cid}`)?.value || '';
+                    let v = 0, descP = p;
+
+                    if (p === 'DINHEIRO') {
+                        v = parseFloat(document.getElementById(`venda-${cid}`)?.value) || 0;
+                        temDinheiro = true; valorDinheiro += v; descP = 'DINHEIRO';
+                    } else if (p === 'CARTÃO') {
+                        const sel = document.querySelector(`input[name="maq-${cid}"]:checked`);
+                        descP = `CARTÃO (MAQ ${sel?sel.value:'?'})`;
+                    } else if (p === 'PIX/SITE') { descP = 'PIX/SITE'; }
+
+                    clientes.push({ tel, pagamento: descP, valor: v, taxa: taxaBase });
+                });
+
+                its.push({ bairro: bairroNome, taxa: tx, obs, clientes });
+            }
+        });
+
+        const totTx = its.reduce((acc,it) => acc + it.taxa, 0);
+        const entregaId = Date.now();
+
+        if (temDinheiro) {
+            valoresPendentes.push({ id: entregaId, motoboy: motoboyNome, valor: valorDinheiro,
+                data: new Date().toLocaleString(), status: 'pendente', historico: [] });
+        }
+
+        // Monta resumo de bairros para exibição
+        const bairrosTexto = its.map(x => {
+            if (x.clientes && x.clientes.length > 0) {
+                const tels = x.clientes.map(cl => cl.tel ? `*${cl.tel}` : '').filter(Boolean).join('/');
+                return x.bairro + (x.obs?` (${x.obs})`:'') + (tels?` [${tels}]`:'');
+            }
+            return x.bairro + (x.obs?` (${x.obs})`:'');
+        }).join(', ');
+
+        // Lista de clientes plana para exibição no log
+        const clientesList = its.flatMap(it => (it.clientes||[]).map(cl => ({
+            bairro: it.bairro, tel: cl.tel, pagamento: cl.pagamento
+        })));
+
+        const registro = {
+            id: entregaId, motoboy: motoboyNome, valorTotal: totTx,
+            bairros: bairrosTexto,
+            clientesList,
+            dinheiroPendente: temDinheiro, valorDinheiro: temDinheiro ? valorDinheiro : 0,
+            data: new Date().toLocaleString()
+        };
+
+        if (indexEdicao !== null) {
+            const ant = historicoLancamentos[indexEdicao];
+            dadosMotoboys[ant.motoboy].ganhos -= ant.valorTotal;
+            faturamentoGlobal -= ant.valorTotal;
+            historicoLancamentos[indexEdicao] = registro;
+        } else {
+            historicoLancamentos.unshift(registro);
+            rodadaAtiva.shift();
+        }
+
+        dadosMotoboys[motoboyNome].ganhos += totTx;
+        faturamentoGlobal += totTx;
+        indexEdicao = null;
+
+        salvarTudoNoServidor();
+        fecharModal();
+        renderizarFila(); atualizarAlertasDinheiro(); atualizarCaixa();
+
+        if (temDinheiro) alert(`⚠️ ${motoboyNome} tem R$ ${valorDinheiro.toFixed(2)} em dinheiro para devolver!`);
+    }
+
+    function fecharModal() {
+        document.getElementById('modal-bairros').style.display = 'none';
+        document.getElementById('input-busca').value = '';
+        filtrarBairros(); indexEdicao = null;
+    }
+
+    function atualizarLogVisual() {
+        const c = document.getElementById('log-entregas');
+        const btn = document.getElementById('btn-undo');
+        if (historicoLancamentos.length === 0) { c.innerHTML = ''; btn.classList.add('hidden'); return; }
+        btn.classList.remove('hidden');
+        c.innerHTML = historicoLancamentos.map((l, idx) => {
+            const isPulo = l.bairros.includes('⚠️');
+            const pend   = valoresPendentes.find(v => v.id === l.id);
+            const ult    = pend?.historico?.slice(-1)[0];
+
+            // Monta lista de clientes para exibição
+            const clientesHtml = (l.clientesList||[]).length > 0
+                ? `<div class="mt-2 flex flex-wrap gap-1">
+                    ${l.clientesList.map(cl => `
+                        <span class="inline-flex items-center gap-1 bg-slate-100 border border-slate-200 rounded-lg px-2 py-1 text-[8px] font-bold text-slate-600">
+                            ${cl.tel ? `📱 *${cl.tel}` : '📱 —'}
+                            <span class="text-pink-500 font-black">${cl.pagamento || ''}</span>
+                        </span>`).join('')}
+                  </div>` : '';
+
+            return `<div class="flex justify-between items-start p-4 border rounded-xl ${isPulo?'bg-rose-50 border-rose-200':'bg-white border-slate-200'} hover:shadow-md transition cursor-pointer ${l.dinheiroPendente?'border-amber-400 border-2':''}" onclick="abrirEdicao(${idx})">
+                <div class="flex-1 min-w-0">
+                    <p class="text-[10px] font-black uppercase text-pink-600 flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full flex-shrink-0 ${isPulo?'bg-rose-500':'bg-pink-500'}"></span>
+                        ${l.motoboy} ${l.dinheiroPendente?'💰':''}
+                    </p>
+                    <p class="font-bold text-xs text-slate-700 mt-1">${l.bairros}</p>
+                    ${clientesHtml}
+                    ${l.dinheiroPendente?`<p class="text-[8px] font-black text-amber-600 mt-1">💰 R$ ${l.valorDinheiro.toFixed(2)} em dinheiro</p>`:''}
+                    ${ult?`<div class="historico-pagamento mt-2">
+                        <p class="font-black text-[7px] text-indigo-600">${ult.operadora} • ${new Date(ult.data).toLocaleTimeString()}</p>
+                        <p class="text-[7px] text-slate-600">${ult.tipo==='parcial'?'Parcial':'Integral'} - R$ ${ult.valor.toFixed(2)}</p>
+                    </div>`:''}
+                </div>
+                <span class="flex-shrink-0 ml-3 font-black text-sm ${isPulo?'text-rose-500':'text-pink-600'} bg-slate-100 px-3 py-1.5 rounded-lg">R$ ${l.valorTotal.toFixed(2)}</span>
+            </div>`;
+        }).join('');
+    }
+
+    function desfazerAcao() {
+        if (historicoLancamentos.length === 0) return;
+        if (!confirm('Reverter último lançamento?')) return;
+        const u = historicoLancamentos.shift();
+        dadosMotoboys[u.motoboy].ganhos -= u.valorTotal;
+        faturamentoGlobal -= u.valorTotal;
+        if (u.dinheiroPendente) valoresPendentes = valoresPendentes.filter(v => v.id !== u.id);
+        rodadaAtiva = rodadaAtiva.filter(n => n !== u.motoboy);
+        rodadaAtiva.unshift(u.motoboy);
+        salvarTudoNoServidor();
+        renderizarFila(); atualizarAlertasDinheiro(); atualizarCaixa();
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // BAIRROS
+    // ═══════════════════════════════════════════════════════════════
+    // Renderiza um bloco de cliente dentro de um bairro
+    function renderClienteBloco(bairroIdx, clienteIdx, isFirst) {
+        const cid = `${bairroIdx}_${clienteIdx}`;
+        return `<div id="cliente-bloco-${cid}" class="cliente-bloco ${clienteIdx>0?'mt-3 pt-3 border-t border-dashed border-pink-200':''}">
+            ${clienteIdx>0?`<div class="flex justify-between items-center mb-2">
+                <span class="text-[9px] font-black text-pink-500 uppercase">👤 Cliente ${clienteIdx+1}</span>
+                <button type="button" onclick="removerCliente(${bairroIdx},${clienteIdx})" class="text-[8px] text-red-400 hover:text-red-600 font-black uppercase">✕ remover</button>
+            </div>`:'<span class="text-[9px] font-black text-slate-400 uppercase block mb-2">👤 Cliente 1</span>'}
+            <div class="grid grid-cols-2 gap-3">
+                <input type="number" id="cli-${cid}" placeholder="Final Tel" class="p-3 border-2 rounded-xl text-center font-bold text-sm focus:border-pink-500 outline-none">
+                <select id="pag-${cid}" class="p-3 border-2 rounded-xl font-black text-xs focus:border-pink-500 outline-none" onchange="toggleExtra('${cid}')">
+                    <option value="">FORMA PAGTO</option>
+                    <option value="DINHEIRO">💰 DINHEIRO</option>
+                    <option value="CARTÃO">💳 CARTÃO</option>
+                    <option value="PIX/SITE">📱 PIX/SITE</option>
+                </select>
+            </div>
+            <div id="extra-d-${cid}" class="hidden mt-2">
+                <input type="number" id="venda-${cid}" oninput="atualizarSoma()" placeholder="Valor da venda R$" class="w-full p-3 border-2 rounded-xl text-center font-black text-pink-700 bg-pink-50 text-base focus:border-pink-500 outline-none">
+            </div>
+            <div id="extra-c-${cid}" class="hidden mt-2">
+                <div class="grid grid-cols-3 gap-2">
+                    ${Maquinetas.map(m=>`
+                    <label class="cursor-pointer">
+                        <input type="radio" name="maq-${cid}" value="${m}" class="hidden peer" onchange="atualizarSoma()">
+                        <div class="text-center py-3 border-2 rounded-xl font-black text-sm peer-checked:bg-pink-600 peer-checked:text-white peer-checked:border-pink-600 hover:bg-pink-50 transition border-slate-200 bg-white">MAQ ${m}</div>
+                    </label>`).join('')}
+                </div>
+            </div>
+        </div>`;
+    }
+
+    function adicionarCliente(bairroIdx) {
+        const container = document.getElementById(`clientes-${bairroIdx}`);
+        const total = container.querySelectorAll('.cliente-bloco').length;
+        // Incrementa o total guardado no dataset
+        container.dataset.total = total + 1;
+        container.insertAdjacentHTML('beforeend', renderClienteBloco(bairroIdx, total, false));
+        // Ajusta taxa: multiplica pelo novo total de clientes
+        const valInput = document.getElementById(`val-${bairroIdx}`);
+        const taxaBase = parseFloat(valInput.dataset.base || valInput.value);
+        valInput.dataset.base = taxaBase;
+        valInput.value = taxaBase * (total + 1);
+        atualizarSoma();
+    }
+
+    function removerCliente(bairroIdx, clienteIdx) {
+        const cid = `${bairroIdx}_${clienteIdx}`;
+        document.getElementById(`cliente-bloco-${cid}`)?.remove();
+        const container = document.getElementById(`clientes-${bairroIdx}`);
+        const remaining = container.querySelectorAll('.cliente-bloco').length;
+        container.dataset.total = remaining;
+        // Atualiza taxa
+        const valInput = document.getElementById(`val-${bairroIdx}`);
+        const taxaBase = parseFloat(valInput.dataset.base || valInput.value);
+        valInput.dataset.base = taxaBase;
+        valInput.value = taxaBase * remaining;
+        atualizarSoma();
+    }
+
+    function gerarBairros() {
+        document.getElementById('lista-bairros-selecao').innerHTML = TabelaBairros.map((b,i) => {
+            const isP = b.n.includes('⚠️');
+            return `<div class="item-bairro border-2 p-4 rounded-xl mb-2 ${isP?'item-pulo':'border-slate-200 hover:border-pink-300'} transition">
+                <div class="flex items-center gap-3">
+                    <input type="checkbox" id="b-${i}" value="${b.n}" class="b-cb w-5 h-5 accent-pink-500" onchange="toggleCampos(${i},${isP})">
+                    <label for="b-${i}" class="flex-1 font-bold uppercase text-sm cursor-pointer hover:text-pink-600 transition">${b.n}</label>
+                    <input type="number" id="val-${i}" value="${b.v}" data-base="${b.v}" class="w-16 text-right font-black text-pink-600 outline-none bg-transparent border-b-2 border-pink-200 focus:border-pink-500" oninput="atualizarSoma()">
+                </div>
+                <div id="campos-${i}" class="hidden mt-4 pt-4 border-t border-dashed border-slate-200 space-y-3">
+                    <input type="text" id="obs-${i}" placeholder="Observação..." class="w-full p-3 border-2 rounded-xl text-xs font-bold bg-slate-50 uppercase shadow-inner focus:border-pink-500 outline-none">
+                    ${!isP?`
+                    <!-- Bloco de clientes (multi-cliente por bairro) -->
+                    <div id="clientes-${i}" data-total="1" class="space-y-1">
+                        ${renderClienteBloco(i, 0, true)}
+                    </div>
+                    <button type="button" onclick="adicionarCliente(${i})" class="w-full mt-2 py-2 border-2 border-dashed border-pink-300 rounded-xl text-[10px] font-black text-pink-500 hover:bg-pink-50 transition uppercase flex items-center justify-center gap-1">
+                        ➕ Adicionar outro cliente neste bairro
+                    </button>`:''}
+                </div>
+            </div>`;
+        }).join('');
+    }
+
+    function toggleCampos(i, isP) {
+        document.getElementById(`campos-${i}`).classList.toggle('hidden', !document.getElementById(`b-${i}`).checked);
+        atualizarSoma();
+    }
+    function toggleExtra(cid) {
+        const p = document.getElementById(`pag-${cid}`).value;
+        document.getElementById(`extra-d-${cid}`).classList.toggle('hidden', p !== 'DINHEIRO');
+        document.getElementById(`extra-c-${cid}`).classList.toggle('hidden', p !== 'CARTÃO');
+        atualizarSoma();
+    }
+    function atualizarSoma() {
+        let ok = true, s = 0;
+        document.querySelectorAll('.b-cb:checked').forEach(c => {
+            const i = c.id.split('-')[1];
+            s += parseFloat(document.getElementById(`val-${i}`).value || 0);
+            if (!c.value.includes('⚠️')) {
+                const container = document.getElementById(`clientes-${i}`);
+                const blocos = container ? container.querySelectorAll('.cliente-bloco') : [];
+                blocos.forEach((_, ci) => {
+                    const cid = `${i}_${ci}`;
+                    const p = document.getElementById(`pag-${cid}`)?.value;
+                    if (!p || (p==='CARTÃO' && !document.querySelector(`input[name="maq-${cid}"]:checked`)) || (p==='DINHEIRO' && !document.getElementById(`venda-${cid}`)?.value)) ok = false;
+                });
+            }
+        });
+        document.getElementById('btn-finalizar-rota').disabled = !ok || document.querySelectorAll('.b-cb:checked').length === 0;
+        document.getElementById('valor-parcial-rota').innerText = `R$ ${s.toFixed(2)}`;
+    }
+    window.filtrarBairros = function() {
+        const termo = document.getElementById('input-busca').value.toLowerCase();
+        document.querySelectorAll('.item-bairro').forEach(item => {
+            item.style.display = item.querySelector('label').innerText.toLowerCase().includes(termo) ? 'block' : 'none';
+        });
+    };
+
+    // ═══════════════════════════════════════════════════════════════
+    // SETUP
+    // ═══════════════════════════════════════════════════════════════
+    function initSetup() {
+        document.getElementById('setup-buttons').innerHTML = NomesFixos.map(n =>
+            `<button id="btn-setup-${n}" onclick="addFila('${n}')" class="p-4 border-2 border-slate-200 rounded-xl font-black uppercase text-sm hover:border-pink-300 hover:bg-pink-50 transition-all">${n}</button>`
+        ).join('');
+        filaGeral = [];
+    }
+    function addFila(n) {
+        if (!filaGeral.includes(n)) {
+            filaGeral.push(n);
+            document.getElementById(`btn-setup-${n}`).classList.add('opacity-30','bg-slate-100','border-pink-300');
+            atualizarPreview();
+        }
+    }
+    function removerFila(n) {
+        filaGeral = filaGeral.filter(x => x !== n);
+        document.getElementById(`btn-setup-${n}`).classList.remove('opacity-30','bg-slate-100','border-pink-300');
+        atualizarPreview();
+    }
+    function atualizarPreview() {
+        document.getElementById('order-preview').innerHTML = filaGeral.map((n,i) =>
+            `<div onclick="removerFila('${n}')" class="bg-gradient-to-r from-pink-500 to-pink-600 text-white px-4 py-2 rounded-full text-xs font-black cursor-pointer hover:from-pink-600 hover:to-pink-700 transition transform hover:scale-105 shadow-md">${i+1}º ${n}</div>`
+        ).join('');
+        document.getElementById('btn-confirmar').disabled = filaGeral.length === 0;
+    }
+    function confirmarOrdem() {
+        NomesFixos.forEach(n => { dadosMotoboys[n] = { online: filaGeral.includes(n), ganhos: 0 }; });
+        NomesFixos.forEach(n => { if (!filaGeral.includes(n)) filaGeral.push(n); });
+        rodadaAtiva = filaGeral.filter(n => dadosMotoboys[n].online);
+        historicoLancamentos = [];
+        salvarTudoNoServidor();
+        mostrarOperacao(); atualizarCaixa();
+    }
+    function mostrarOperacao() {
+        document.getElementById('setup-section').classList.add('hidden');
+        document.getElementById('operation-section').classList.remove('hidden');
+        renderizarFila(); gerarBairros();
+    }
+    function mostrarSetup() {
+        document.getElementById('operation-section').classList.add('hidden');
+        document.getElementById('setup-section').classList.remove('hidden');
+        initSetup();
+    }
+    function resetarSistema() {
+        if (!confirm('Zerar o sistema? O histórico será mantido no relatório.')) return;
+        realizarViradaDia();
+        filaGeral=[]; dadosMotoboys={}; faturamentoGlobal=0;
+        historicoLancamentos=[]; rodadaAtiva=[]; valoresPendentes=[];
+        mostrarSetup(); salvarTudoNoServidor(); atualizarCaixa();
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // RADIO "tipo-pagamento" — mostrar campo parcial
+    // ═══════════════════════════════════════════════════════════════
+    document.querySelectorAll('input[name="tipo-pagamento"]').forEach(r => {
+        r.addEventListener('change', function() {
+            document.getElementById('campo-valor-parcial').classList.toggle('hidden', this.value !== 'parcial');
+        });
+    });
+
+    // ESC fecha modais
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        fecharModal(); fecharModalPagamento(); fecharModalSenha();
+        fecharModalSenhaExcluir(); fecharModalRelatorio();
+        fecharModalAdicionar(); fecharModalRetirar();
+    });
+
+    // ═══════════════════════════════════════════════════════════════
+    // INICIALIZAÇÃO
+    // ═══════════════════════════════════════════════════════════════
+    window.onload = () => {
+        carregarBackup();
+        carregarCaixa();
+        atualizarIndicadorData();
+        // Inicia polling após carregamento inicial
+        setTimeout(iniciarPolling, 5000);
+    };
+    </script>
+</body>
+</html>
